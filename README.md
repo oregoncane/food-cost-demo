@@ -1,0 +1,18 @@
+# Food Cost Tracker — Live Demo
+
+Interactive demo of a real-time food cost and inventory tracker for restaurants.
+Ring up a dinner service, log waste, change supplier prices, and watch plate costs,
+food cost %, stock levels, and reorder alerts update instantly.
+
+**Live demo:** https://oregoncane.github.io/food-cost-demo/
+
+All data is sample data for a made-up bistro. Everything runs in your browser; nothing is saved or sent anywhere.
+
+## Run locally
+
+```bash
+npm install
+npm run dev
+```
+
+Built with Vite, React, TypeScript, and Tailwind CSS. Deploy with `./scripts/deploy.sh`, which builds and publishes `dist/` to the `gh-pages` branch that GitHub Pages serves. (`scripts/deploy.yml.example` is an optional GitHub Actions equivalent.)
