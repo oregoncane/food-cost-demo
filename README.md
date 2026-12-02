@@ -1,7 +1,7 @@
 # Food Cost Tracker — Live Demo
 
 Interactive demo of a real-time food cost and inventory tracker for restaurants.
-Ring up a dinner service, log waste, change supplier prices, and watch plate costs,
+Receive a sample supplier invoice (or a CSV) and watch ingredient costs and stock update, ring up a dinner service, log waste, change supplier prices, and watch plate costs,
 food cost %, stock levels, and reorder alerts update instantly.
 
 **Live demo:** https://oregoncane.github.io/food-cost-demo/

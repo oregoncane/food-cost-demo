@@ -18,6 +18,7 @@ import {
   type RecipeItem,
   type StockStatus,
 } from "./costing";
+import InvoiceReceiving, { type InvoiceMeta, type PostedLine } from "./InvoiceReceiving";
 
 type DemoIngredient = Ingredient & { start: number; par: number };
 type Dish = { id: string; name: string; short: string; price: number; recipe: Record<string, number> };
@@ -106,6 +107,11 @@ export default function DemoApp() {
   const [overrides, setOverrides] = useState<Record<string, number>>({});
   const [editId, setEditId] = useState("salmon");
   const [target, setTarget] = useState(30);
+  // Costs and stock changed by posting invoices ("last price" wins over the base cost and scenarios).
+  const [posted, setPosted] = useState<Record<string, number>>({});
+  const [received, setReceived] = useState<Record<string, number>>({});
+  const [postLog, setPostLog] = useState<{ key: string; title: string; detail: string; meta: string; danger: boolean }[]>([]);
+  const [lastPosted, setLastPosted] = useState<string | null>(null);
   const targetPct = target / 100;
 
   // Effective ingredient costs: scenario multiplier, then any manual invoice price.
@@ -113,10 +119,10 @@ export default function DemoApp() {
     const mult = SCENARIOS.find((s) => s.id === scenario)?.mult ?? {};
     const map: Record<string, DemoIngredient> = {};
     for (const i of INGREDIENTS) {
-      map[i.id] = { ...i, unitCost: overrides[i.id] ?? i.unitCost * (mult[i.id] ?? 1) };
+      map[i.id] = { ...i, unitCost: overrides[i.id] ?? posted[i.id] ?? i.unitCost * (mult[i.id] ?? 1) };
     }
     return map;
-  }, [scenario, overrides]);
+  }, [scenario, overrides, posted]);
 
   const recipeItems = (d: Dish): RecipeItem[] =>
     Object.entries(d.recipe).map(([ingredientId, quantity]) => ({ ingredientId, quantity, unit: effective[ingredientId].baseUnit }));
@@ -133,10 +139,12 @@ export default function DemoApp() {
 
   const inventory = INGREDIENTS.map((i) => {
     const used = (usage[i.id] ?? 0) + (waste[i.id] ?? 0);
-    const onHandQty = Math.max(0, i.start - used);
+    const got = received[i.id] ?? 0;
+    const onHandQty = Math.max(0, i.start + got - used);
     return {
       ing: i,
       used,
+      got,
       onHandQty,
       status: stockStatus(onHandQty, i.par),
       reorder: reorderQty(onHandQty, i.par),
@@ -160,6 +168,65 @@ export default function DemoApp() {
     setWaste({});
     setOverrides({});
     setScenario("normal");
+    setPosted({});
+    setReceived({});
+    setPostLog([]);
+    setLastPosted(null);
+    setDraft(null);
+  };
+
+  const postInvoice = (lines: PostedLine[], meta: InvoiceMeta) => {
+    const nextCost: Record<string, number> = {};
+    const qtyAdd: Record<string, number> = {};
+    for (const l of lines) {
+      nextCost[l.ingredientId] = l.baseUnitCost; // last price wins
+      qtyAdd[l.ingredientId] = (qtyAdd[l.ingredientId] ?? 0) + l.baseQty;
+    }
+    const costAfter = (id: string) => nextCost[id] ?? effective[id].unitCost;
+    const afterMap: Record<string, DemoIngredient> = {};
+    for (const i of INGREDIENTS) afterMap[i.id] = { ...i, unitCost: costAfter(i.id) };
+
+    const label = meta.invoiceNumber ? `Invoice ${meta.invoiceNumber}` : "Invoice";
+    const entries: typeof postLog = [];
+    const changedIds = Object.keys(nextCost).filter((id) => Math.abs(nextCost[id] - effective[id].unitCost) > 0.00005);
+    entries.push({
+      key: `inv-${postLog.length}`,
+      title: `${label} from ${meta.supplier} posted`,
+      detail: `${lines.length} ${lines.length === 1 ? "line" : "lines"} received into inventory and ${changedIds.length} ingredient ${changedIds.length === 1 ? "cost" : "costs"} updated.${meta.skipped ? ` ${meta.skipped} unmatched ${meta.skipped === 1 ? "line was" : "lines were"} skipped.` : ""}`,
+      meta: "Posted",
+      danger: false,
+    });
+    for (const d of DISHES) {
+      const items = Object.entries(d.recipe).map(([ingredientId, quantity]) => ({ ingredientId, quantity, unit: afterMap[ingredientId].baseUnit }));
+      const beforePlate = plateCost(recipeItems(d), effective);
+      const afterPlate = plateCost(items, afterMap);
+      const before = foodCostPct(beforePlate, d.price);
+      const after = foodCostPct(afterPlate, d.price);
+      if (before <= targetPct && after > targetPct) {
+        entries.push({
+          key: `inv-over-${d.id}-${postLog.length}`,
+          title: `${d.name} is now over target after ${label.replace(/^Invoice/, "invoice")}`,
+          detail: `Plate cost rose from ${money(beforePlate)} to ${money(afterPlate)} (${pct(before)} to ${pct(after)}). Raising the price to ${money(priceForTarget(afterPlate, targetPct))} restores a ${target}% food cost.`,
+          meta: pct(after),
+          danger: false,
+        });
+      }
+    }
+
+    setPosted((p) => ({ ...p, ...nextCost }));
+    setOverrides((p) => {
+      const n = { ...p };
+      for (const id of Object.keys(nextCost)) delete n[id];
+      return n;
+    });
+    setDraft(null);
+    setReceived((p) => {
+      const n = { ...p };
+      for (const [id, q] of Object.entries(qtyAdd)) n[id] = (n[id] ?? 0) + q;
+      return n;
+    });
+    setPostLog((p) => [...entries, ...p]);
+    setLastPosted(`${label} posted. ${entries[0].detail}${entries.length > 1 ? " See the alerts below." : ""}`);
   };
 
   const editing = effective[editId];
@@ -209,6 +276,12 @@ export default function DemoApp() {
           <button className={btn} onClick={reset}>Reset demo</button>
         </div>
       </section>
+
+      <InvoiceReceiving
+        ingredients={INGREDIENTS.map((i) => ({ id: i.id, name: i.name, baseUnit: i.baseUnit, currentCost: effective[i.id].unitCost }))}
+        onPost={postInvoice}
+        lastPosted={lastPosted}
+      />
 
       <section aria-labelledby="snap-h">
         <h2 id="snap-h" className="text-lg font-semibold">Service snapshot</h2>
@@ -349,12 +422,13 @@ export default function DemoApp() {
       <section className={card} aria-labelledby="inv-h">
         <h2 id="inv-h" className="text-lg font-semibold">Live inventory</h2>
         <div className="mt-3 overflow-x-auto">
-          <table className="w-full min-w-[40rem] text-left text-sm">
+          <table className="w-full min-w-[46rem] text-left text-sm">
             <thead className="text-xs uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
               <tr>
                 <th className="py-2 pr-3 font-medium">Ingredient</th>
                 <th className="py-2 pr-3 font-medium">Unit</th>
                 <th className="py-2 pr-3 text-right font-medium">Start</th>
+                <th className="py-2 pr-3 text-right font-medium">Received</th>
                 <th className="py-2 pr-3 text-right font-medium">Used</th>
                 <th className="py-2 pr-3 text-right font-medium">On hand</th>
                 <th className="py-2 pr-3 text-right font-medium">Par</th>
@@ -368,7 +442,8 @@ export default function DemoApp() {
                   <td className="py-2 pr-3 font-medium">{x.ing.name}</td>
                   <td className="py-2 pr-3 text-zinc-500 dark:text-zinc-400">{x.ing.baseUnit}</td>
                   <td className="py-2 pr-3 text-right tabular-nums">{x.ing.start}</td>
-                  <td className="py-2 pr-3 text-right tabular-nums">{qty(x.ing.start - x.onHandQty)}</td>
+                  <td className="py-2 pr-3 text-right tabular-nums">{x.got > 0 ? qty(x.got) : "\u2014"}</td>
+                  <td className="py-2 pr-3 text-right tabular-nums">{qty(x.used)}</td>
                   <td className="py-2 pr-3 text-right tabular-nums">{qty(x.onHandQty)}</td>
                   <td className="py-2 pr-3 text-right tabular-nums">{x.ing.par}</td>
                   <td className="py-2 pr-3 text-right tabular-nums">{money(x.value)}</td>
@@ -380,11 +455,11 @@ export default function DemoApp() {
         </div>
       </section>
 
-      {alerts.length > 0 && (
+      {(alerts.length > 0 || postLog.length > 0) && (
         <section className={card} aria-labelledby="alerts-h">
           <h2 id="alerts-h" className="text-lg font-semibold">Alerts</h2>
           <ul className="mt-3 divide-y divide-zinc-100 dark:divide-zinc-800">
-            {alerts.map((a) => (
+            {[...postLog, ...alerts].map((a) => (
               <li key={a.key} className="flex flex-col gap-1 py-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
                 <div>
                   <div className="font-medium">{a.title}</div>
