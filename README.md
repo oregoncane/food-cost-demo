@@ -6,6 +6,8 @@ food cost %, stock levels, and reorder alerts update instantly.
 
 **Live demo:** https://oregoncane.github.io/food-cost-demo/
 
+Companion demo: [Labor Tracker](https://oregoncane.github.io/labor-tracker-demo/).
+
 All data is sample data for a made-up bistro. Everything runs in your browser; nothing is saved or sent anywhere.
 
 ## Run locally

@@ -9,9 +9,17 @@ export default function App() {
             <img src={`${import.meta.env.BASE_URL}favicon.svg`} alt="" className="h-7 w-7" />
             <span className="text-lg font-semibold tracking-tight">Food Cost Tracker</span>
           </div>
+          <div className="flex items-center gap-3">
+            <a
+              href="https://oregoncane.github.io/labor-tracker-demo/"
+              className="hidden text-sm font-medium text-emerald-700 hover:underline sm:inline dark:text-emerald-400"
+            >
+              Labor Tracker demo &rarr;
+            </a>
           <span className="rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold uppercase tracking-wide text-amber-800 dark:bg-amber-950 dark:text-amber-300">
             Live demo
           </span>
+          </div>
         </div>
       </header>
 
@@ -28,7 +36,14 @@ export default function App() {
       </main>
 
       <footer className="border-t border-zinc-200 py-5 text-center text-xs text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">
-        Demo with sample data. Nothing here is saved or sent anywhere.
+        <p>Demo with sample data. Nothing here is saved or sent anywhere.</p>
+        <p className="mt-1">
+          Also try the{" "}
+          <a href="https://oregoncane.github.io/labor-tracker-demo/" className="font-medium text-emerald-700 hover:underline dark:text-emerald-400">
+            Labor Tracker demo
+          </a>
+          .
+        </p>
       </footer>
     </div>
   );
