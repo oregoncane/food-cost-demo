@@ -8,3 +8,8 @@ body {
 @media (prefers-color-scheme: dark) {
   body { background: #09090b; color: #f4f4f5; }
 }
+
+@media print {
+  body { background: #fff; color: #000; }
+  .order-guide-print table { font-size: 11px; }
+}

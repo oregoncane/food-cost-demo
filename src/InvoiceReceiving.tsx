@@ -29,6 +29,7 @@ export interface PostedLine {
 export interface InvoiceMeta {
   supplier: string;
   invoiceNumber: string | null;
+  invoiceDate?: string | null;
   lineCount: number;
   skipped: number;
 }
@@ -38,6 +39,14 @@ interface Props {
   onPost: (lines: PostedLine[], meta: InvoiceMeta) => void;
   /** Message from the last successful post, shown after the form resets. */
   lastPosted: string | null;
+  /** Sample invoice for the "Load sample invoice" button (defaults to the bistro sample). null hides the button. */
+  sample?: (ParsedInvoice & { supplierAddress?: string; billTo?: string; terms?: string }) | null;
+  heading?: string;
+  intro?: string;
+  /** Flag price increases at or above this fraction (0.05 = 5%) as alerts. */
+  alertPct?: number;
+  /** Show a "Paste CSV" box next to the file upload. */
+  allowPaste?: boolean;
 }
 
 const money = (n: number) => `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -49,11 +58,12 @@ const btnPrimary =
 const field =
   "w-full rounded-md border border-zinc-300 bg-white px-2 py-1.5 text-sm text-zinc-900 focus-visible:outline-2 focus-visible:outline-emerald-600 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100";
 
-const SAMPLE_EXTRAS = { supplierAddress: SAMPLE_INVOICE.supplierAddress, billTo: SAMPLE_INVOICE.billTo, terms: SAMPLE_INVOICE.terms };
 
 type Loaded = { invoice: ParsedInvoice; source: "sample" | "csv"; fileName?: string };
 
-export default function InvoiceReceiving({ ingredients, onPost, lastPosted }: Props) {
+export default function InvoiceReceiving({ ingredients, onPost, lastPosted, sample = SAMPLE_INVOICE, heading = "Receive an invoice", intro, alertPct, allowPaste = false }: Props) {
+  const [pasteOpen, setPasteOpen] = useState(false);
+  const [pasteText, setPasteText] = useState("");
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [review, setReview] = useState<ReviewLine[]>([]);
   const [notice, setNotice] = useState<{ tone: "info" | "error"; text: string } | null>(null);
@@ -67,7 +77,18 @@ export default function InvoiceReceiving({ ingredients, onPost, lastPosted }: Pr
     setNotice(warnings.length ? { tone: "info", text: warnings.join(" ") } : null);
   };
 
-  const loadSample = () => load({ invoice: SAMPLE_INVOICE, source: "sample" });
+  const loadSample = () => sample && load({ invoice: sample, source: "sample" });
+
+  const readPasted = () => {
+    const result = parseInvoiceCsv(pasteText);
+    if (!result.ok) {
+      setNotice({ tone: "error", text: result.error });
+      return;
+    }
+    load({ invoice: result.invoice, source: "csv", fileName: "pasted text" }, result.warnings);
+    setPasteOpen(false);
+    setPasteText("");
+  };
 
   const clear = () => {
     setLoaded(null);
@@ -133,24 +154,27 @@ export default function InvoiceReceiving({ ingredients, onPost, lastPosted }: Pr
     .map((l) => ({ l, ing: byId[l.ingredientId!], c: priceChange(byId[l.ingredientId!].currentCost, l.baseUnitCost!) }))
     .filter((x) => x.c !== null && Math.abs(x.c) >= 0.005);
 
+  const isAlert = (c: number | null) => alertPct !== undefined && c !== null && c >= alertPct - 1e-9;
+  const alerts = changes.filter((x) => isAlert(x.c));
+
   const post = () => {
     if (!loaded || postable.length === 0) return;
     onPost(
       postable.map((l) => ({ ingredientId: l.ingredientId!, baseQty: l.baseQty!, baseUnitCost: l.baseUnitCost! })),
-      { supplier: loaded.invoice.supplier, invoiceNumber: loaded.invoice.invoiceNumber ?? null, lineCount: postable.length, skipped },
+      { supplier: loaded.invoice.supplier, invoiceNumber: loaded.invoice.invoiceNumber ?? null, invoiceDate: loaded.invoice.invoiceDate ?? null, lineCount: postable.length, skipped },
     );
     clear();
   };
 
   const invoice = loaded?.invoice;
   const total = invoice ? invoice.lines.reduce((s, l) => s + lineTotal(l), 0) : 0;
-  const extras = loaded?.source === "sample" ? SAMPLE_EXTRAS : null;
+  const extras = loaded?.source === "sample" && sample?.billTo ? { supplierAddress: sample.supplierAddress ?? "", billTo: sample.billTo, terms: sample.terms ?? "" } : null;
 
   return (
     <section className="rounded-2xl border border-zinc-200 bg-white p-4 shadow-sm sm:p-5 dark:border-zinc-800 dark:bg-zinc-900" aria-labelledby="inv-recv-h">
-      <h2 id="inv-recv-h" className="text-lg font-semibold">Receive an invoice</h2>
+      <h2 id="inv-recv-h" className="text-lg font-semibold">{heading}</h2>
       <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
-        Skip the manual entry. Load a supplier invoice, check how each line was matched, and post it. On-hand quantities, ingredient costs, plate costs and food cost % all update.
+        {intro ?? "Skip the manual entry. Load a supplier invoice, check how each line was matched, and post it. On-hand quantities, ingredient costs, plate costs and food cost % all update."}
       </p>
 
       {lastPosted && !loaded && (
@@ -160,7 +184,7 @@ export default function InvoiceReceiving({ ingredients, onPost, lastPosted }: Pr
       )}
 
       <div className="mt-4 flex flex-wrap items-center gap-2">
-        <button className={btnPrimary} onClick={loadSample}>Load sample invoice</button>
+        {sample && <button className={btnPrimary} onClick={loadSample}>Load sample invoice</button>}
         <label className={`${btn} cursor-pointer`}>
           Upload CSV
           <input key={`csv-${fileKey}`} type="file" accept=".csv,text/csv" className="sr-only" onChange={(e) => onFile(e.target.files?.[0])} />
@@ -169,6 +193,11 @@ export default function InvoiceReceiving({ ingredients, onPost, lastPosted }: Pr
           Upload photo or PDF
           <input key={`img-${fileKey}`} type="file" accept="image/*,application/pdf" className="sr-only" onChange={(e) => onFile(e.target.files?.[0])} />
         </label>
+        {allowPaste && (
+          <button className={btn} onClick={() => setPasteOpen((o) => !o)} aria-expanded={pasteOpen}>
+            Paste CSV
+          </button>
+        )}
         <a
           className="text-sm font-medium text-emerald-700 hover:underline dark:text-emerald-400"
           href={`data:text/csv;charset=utf-8,${encodeURIComponent(CSV_TEMPLATE)}`}
@@ -177,6 +206,19 @@ export default function InvoiceReceiving({ ingredients, onPost, lastPosted }: Pr
           Download CSV template
         </a>
       </div>
+      {allowPaste && pasteOpen && (
+        <div className="mt-3">
+          <label className="text-sm font-medium" htmlFor="inv-paste">Paste invoice rows (same columns as the CSV template)</label>
+          <textarea
+            id="inv-paste"
+            className={`${field} mt-1 h-32 font-mono text-xs`}
+            placeholder={CSV_TEMPLATE}
+            value={pasteText}
+            onChange={(e) => setPasteText(e.target.value)}
+          />
+          <button className={`${btnPrimary} mt-2`} disabled={!pasteText.trim()} onClick={readPasted}>Read pasted invoice</button>
+        </div>
+      )}
       <p className="mt-2 text-xs text-zinc-500 dark:text-zinc-400">Files are read in your browser. Nothing is uploaded or stored.</p>
 
       {notice && (
@@ -259,6 +301,18 @@ export default function InvoiceReceiving({ ingredients, onPost, lastPosted }: Pr
             <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
               Each line is matched to an ingredient and its case or bag size is converted to the unit you track (10# case becomes 10 lb). Change a match or edit the converted numbers if something is off. Lines without a match are skipped.
             </p>
+            {alerts.length > 0 && (
+              <div role="alert" className="mt-3 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-900 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200">
+                <strong>Price alert ({Math.round((alertPct ?? 0) * 100)}% or more):</strong>{" "}
+                {alerts.map(({ ing, l }, i) => (
+                  <span key={l.key}>
+                    {i > 0 && " · "}
+                    {describePriceChange(ing.name, ing.currentCost, l.baseUnitCost!)}
+                  </span>
+                ))}
+                . Check the invoice against the price you agreed before you post it.
+              </div>
+            )}
             {changes.length > 0 && (
               <div className="mt-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
                 <strong>Price changes:</strong>{" "}
@@ -347,12 +401,14 @@ export default function InvoiceReceiving({ ingredients, onPost, lastPosted }: Pr
                               {c !== null && Math.abs(c) >= 0.005 ? (
                                 <span
                                   className={`mt-0.5 inline-block rounded-full px-2 py-0.5 text-xs font-medium ${
-                                    c > 0
+                                    isAlert(c)
+                                      ? "bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300"
+                                      : c > 0
                                       ? "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300"
                                       : "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300"
                                   }`}
                                 >
-                                  {c > 0 ? "up" : "down"} {Math.round(Math.abs(c) * 100)}%
+                                  {c > 0 ? "up" : "down"} {Math.round(Math.abs(c) * 100)}%{isAlert(c) ? " · alert" : ""}
                                 </span>
                               ) : null}
                             </div>

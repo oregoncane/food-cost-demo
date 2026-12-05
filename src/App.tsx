@@ -1,4 +1,6 @@
 import DemoApp from "./DemoApp";
+import OrderGuideCard from "./OrderGuideCard";
+import { guideHref } from "./route";
 
 export default function App() {
   return (
@@ -10,6 +12,9 @@ export default function App() {
             <span className="text-lg font-semibold tracking-tight">Food Cost Tracker</span>
           </div>
           <div className="flex items-center gap-3">
+            <a href={guideHref()} className="text-sm font-medium text-emerald-700 hover:underline dark:text-emerald-400">
+              Order guide
+            </a>
             <a
               href="https://oregoncane.github.io/labor-tracker-demo/"
               className="hidden text-sm font-medium text-emerald-700 hover:underline sm:inline dark:text-emerald-400"
@@ -44,6 +49,7 @@ export default function App() {
             Real-time plate costs, food cost %, and inventory for independent restaurants. Ring up a service, change a supplier price, and watch every number update. Everything below is interactive and uses sample data from a made-up bistro.
           </p>
         </section>
+        <OrderGuideCard />
         <DemoApp />
       </main>
 
@@ -51,6 +57,10 @@ export default function App() {
         <p>Demo with sample data. Nothing here is saved or sent anywhere.</p>
         <p className="mt-1">
           Also try the{" "}
+          <a href={guideHref()} className="font-medium text-emerald-700 hover:underline dark:text-emerald-400">
+            Weekly Order Guide
+          </a>
+          ,{" "}
           <a href="https://oregoncane.github.io/labor-tracker-demo/" className="font-medium text-emerald-700 hover:underline dark:text-emerald-400">
             Labor Tracker demo
           </a>
